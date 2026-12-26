@@ -88,7 +88,7 @@ cd ../..
 #buildxyceplugin.sh ../hisimsoi/vacode/hisimsoi.va .
 #buildxyceplugin.sh ../hisimsotb/vacode/hisimsotb.va .
 cd ./IGBT/vacode
-buildxyceplugin.sh igbt3.va .
+buildxyceplugin.sh igbt3_xyce.va .
 rm Makefile .*.adms *.C *.cmake *.log CMake*.txt N_DEV_*.h .*.xml
 rm -rfd CMakeFiles/
 mv *.so ../../../admslibs
