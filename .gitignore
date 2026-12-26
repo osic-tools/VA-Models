@@ -2,7 +2,7 @@
 # command after changing this file, to see if there are
 # any tracked files which get ignored after the change.
 #
-# (compile "git ls-files -i --exclude-standard")
+# (compile "git ls-files -i -c --exclude-standard")
 
 admslibs
 admslibs/*.*
@@ -11,6 +11,11 @@ osdilibs/*.*
 *.vlog
 *.osdi
 code/*/*/.libs
+!code/**/discipline.h
+!code/**/constants.h
+!examples/playground/discipline.h
+!examples/playground/disciplines.h
+!examples/playground/constants.h
 *.dat
 *.prn
 *.mt*
