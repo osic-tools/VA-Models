@@ -54,6 +54,11 @@
 // Updated equation for is_temp and ni                              //
 // - temperature dependency                                         //
 // ---------------------------------------------------------------- //
+//                                                                  //
+// December 2026: indirect branch contributions for Qm and Vj,      //
+// node qm holds Qm/tau (A).                                        //
+// Corrected: knee current, is_temp and phi_temp at tnom.           //
+// ---------------------------------------------------------------- //
 
 
 `include "disciplines.h"
@@ -65,7 +70,9 @@
 
 module diode_basic(anode,cathode);
     inout anode,cathode;
-    electrical anode,cathode,qm;
+    electrical anode,cathode;
+    electrical qm;      // stored charge as current: V(qm) = Qm/tau in A
+    electrical vj;      // junction voltage without voltage drop on Rs
 
     // Clamped exponential function
     analog function real lexp;
@@ -90,7 +97,7 @@ module diode_basic(anode,cathode);
     parameter real phi=0.7 exclude 0;
     parameter real fc=0.5 from (0:1];
     parameter real tt=1p from (0:inf);
-    parameter real tau=1p from [0:inf);
+    parameter real tau=1p from (0:inf);
     parameter real rs=0 from [0:inf);
     parameter real ik=1 from (0:inf);
     parameter real tnom=27 from (-273.15:inf);
@@ -99,10 +106,10 @@ module diode_basic(anode,cathode);
     parameter real trs=0 from (-inf:inf);
     parameter real gmin=1e-12 from [0:1);
 
-    real Vd, Id, Qd;
+    real Vd, Vj, Id, Qd;
     real f1, f2, f3, fcp;
-    real kfwd;
-    real temp_ratio, delta_temp, eg_temp, is_temp, rs_temp, ni, phi_temp;
+    real kfwd, Ie;
+    real temp_ratio, delta_temp, eg_temp, eg_tnom, is_temp, rs_temp, ni, phi_temp;
     real Qe, Qm, Im;
 
     analog
@@ -111,11 +118,12 @@ module diode_basic(anode,cathode);
         temp_ratio=($temperature/(tnom+273.15));
         delta_temp=($temperature-(tnom+273.15));
         eg_temp=(eg-(7.02e-4*$temperature*$temperature)/($temperature+1108));
+        eg_tnom=(eg-(7.02e-4*(tnom+273.15)*(tnom+273.15))/(tnom+273.15+1108));
         //is_temp=(is*pow(temp_ratio,xti)*limexp(eg_temp/$vt*(temp_ratio-1)));
-        is_temp=(is*pow(temp_ratio,xti)*lexp(1.602e-19/(2*1.38e-23)*(-eg_temp/$temperature+eg/(tnom+273.15))));
+        is_temp=(is*pow(temp_ratio,xti)*lexp(1.602e-19/(2*1.38e-23)*(-eg_temp/$temperature+eg_tnom/(tnom+273.15))));
         rs_temp=(rs*(1+trs*delta_temp));
         //ni=1.45e10*pow(temp_ratio,1.5)*limexp(1.602e-19/(2*1.38e-23)*(-eg/$temperature+1.1151/(tnom+273.15)));
-        ni=1.45e10*pow(temp_ratio,1.5)*lexp(1.602e-19/(2*1.38e-23)*(-eg_temp/$temperature+eg/(tnom+273.15)));
+        ni=1.45e10*pow(temp_ratio,1.5)*lexp(1.602e-19/(2*1.38e-23)*(-eg_temp/$temperature+eg_tnom/(tnom+273.15)));
         phi_temp=phi*temp_ratio+2*$vt*ln(1.45e10/ni);
 
         f1 = (phi_temp/(1 - m))*(1 - pow((1 - fc), (1-m)));
@@ -126,7 +134,8 @@ module diode_basic(anode,cathode);
 
         Vd = V(anode,cathode);
         Id = I(anode,cathode);
-        Qm = V(qm);
+        Vj = V(vj);
+        Qm = tau*V(qm);
 
         //junction capacitance
         if (Vd <= fcp)
@@ -134,20 +143,31 @@ module diode_basic(anode,cathode);
         else
             Qd = area*cjo*(f1 + (1/f2)*(f3*(Vd - fcp) +(0.5*m/phi_temp)*(Vd*Vd - fcp*fcp)));
 
-        //knee current
-        kfwd=(1/(1+sqrt((is_temp*(limexp((Vd - rs_temp/area*Id)/(n*$vt)-1)))/ik)));
+        //ideal junction current per area
+        Ie = is_temp*(limexp(Vj/(n*$vt))-1);
+
+        //knee current, forward only
+        if (Ie > 0)
+            kfwd = 1/(1+sqrt(Ie/ik));
+        else
+            kfwd = 1;
 
         //Calculation of charge at junction edge
-        Qe=tau*area*kfwd*is_temp*(limexp((Vd - rs_temp/area*Id)/(n*$vt)) - 1);
+        Qe = tau*area*kfwd*Ie;
 
         //Diffusion current
-        Im=(Qe-Qm)/tt;
-        V(qm) <+ tau*Im - ddt(tau*Qm);
+        Im = (Qe-Qm)/tt;
 
-        //iteration of capacitance
-        I(anode,cathode) <+ Im+(ddt(Qd));
-        //parallel conductance
+        //Terminal current: diffusion, capacitance, parallel conductance
+        I(anode,cathode) <+ Im;
+        I(anode,cathode) <+ ddt(Qd);
         I(anode,cathode) <+ gmin*Vd;
+
+        //Find V(qm) such that  dQm/dt = Im - Qm/tau   (divided by tau)
+        V(qm) : ddt(V(qm)) == (Im - Qm/tau)/tau;
+
+        //Find V(vj) such that  V = Vj + Rs*I
+        V(vj) : V(anode,cathode) == Vj + rs_temp/area*Id;
 
     end
 endmodule
