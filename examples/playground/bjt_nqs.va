@@ -1,0 +1,55 @@
+//
+// Simple npn transistor with excess phase (NQS effect) - teaching example for
+// indirect branch contributions (Verilog-AMS LRM 2.4, section 5.6.7)
+//
+// The forward transport current does not follow the base-emitter voltage at
+// once but delayed. VBIC describes this with a second order network after
+// Weil and McAndrew:
+//
+//   itxf/itzf = 1 / (1 + s*td + (s*td)**2/3)
+//
+// written as two first order state equations:
+//
+//   d(x)/dt    =   (itzf - itxf)/td
+//   d(itxf)/dt = 3*(x    - itxf)/td
+//
+
+`include "disciplines.vams"
+`include "constants.vams"
+
+module npn_nqs(c, b, e);
+    inout c, b, e;
+    electrical c, b, e;
+    electrical n_x, n_itxf;          // state variables, 1 V = 1 A
+
+    parameter real is  = 1.0e-16  from (0:inf);  // transport current (A)
+    parameter real bf  = 100.0    from (0:inf);  // forward current gain
+    parameter real br  = 1.0      from (0:inf);  // reverse current gain
+    parameter real tf  = 1.0e-11  from [0:inf);  // forward transit time (s)
+    parameter real td  = 3.0e-12  from (0:inf);  // excess phase delay time (s)
+    parameter real cje = 0.0      from [0:inf);  // base-emitter capacitance (F)
+    parameter real cjc = 0.0      from [0:inf);  // base-collector capacitance (F)
+
+    real vt, vbe, vbc, itzf, itzr, x, itxf;
+
+    analog begin
+        vt   = `P_K*$temperature/`P_Q;
+        vbe  = V(b,e);
+        vbc  = V(b,c);
+
+        itzf = is*(limexp(vbe/vt)-1.0);          // quasi static, forward
+        itzr = is*(limexp(vbc/vt)-1.0);          // quasi static, reverse
+        x    = V(n_x);
+        itxf = V(n_itxf);                        // forward, with excess phase
+
+        // state equations of the excess phase network
+        V(n_x)    : ddt(V(n_x))    == (itzf-itxf)/td;
+        V(n_itxf) : ddt(V(n_itxf)) == 3.0*(x-itxf)/td;
+
+        I(c,e) <+ itxf - itzr;
+        I(b,e) <+ itzf/bf + $simparam("gmin", 0)*vbe;
+        I(b,c) <+ itzr/br + $simparam("gmin", 0)*vbc;
+        I(b,e) <+ ddt(tf*itzf + cje*vbe);
+        I(b,c) <+ ddt(cjc*vbc);
+    end
+endmodule
