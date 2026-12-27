@@ -10,7 +10,10 @@ pre_osdi diode_basic.osdi
 dc va 0.01 1.5 0.01 temp -25 125 50
 plot abs(i(va)) vs v(Anode) ylog
 tran 10p 40n
-plot -va#branch v(anode) nd1#qm*1e8
+plot -va#branch v(anode)
+let Qm = nd1#qm * @diolau[tau]
+settype charge Qm
+plot Qm
 .endc
 
 .MODEL diolau diode_basic Is=1n N=1 Rs=10m Cjo=100p M=.5 tt=4n tau=50n
